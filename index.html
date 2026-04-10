@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title> Sistema de Avaliação de Tarefas</title>
+    <!-- Chart.js CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <!-- Font Awesome 6 -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <link rel="stylesheet" href="style.css">
+  </head>
+    <body>
+<div class="container">
+    <div class="main-header">
+        <h1>
+            <i class="fas fa-tasks"></i> 
+            AutoAvaliação Pro
+        </h1>
+        <div class="subtitle">
+            <i class="fas fa-chalkboard-user"></i> Cada tarefa ou trabalho realizado recebe uma nota • Média final calculada automaticamente
+        </div>
+    </div>
+
+    <div class="dashboard-grid">
+        <!-- Formulário para adicionar tarefa -->
+        <div class="card">
+            <div class="card-title">
+                <i class="fas fa-plus-circle" style="color:#667eea"></i>
+                Registrar nova tarefa
+            </div>
+            <div class="form-group">
+                <label><i class="fas fa-tag"></i> Nome da tarefa / trabalho *</label>
+                <input type="text" id="taskName" placeholder="Ex: Apresentação de projeto, Relatório mensal, Prova prática...">
+            </div>
+            <div class="form-group">
+                <label><i class="fas fa-align-left"></i> Descrição (opcional)</label>
+                <textarea id="taskDesc" placeholder="Descreva brevemente a atividade executada..."></textarea>
+            </div>
+            <div class="form-group">
+                <label><i class="fas fa-star"></i> Nota (0 a 20) *</label>
+                <input type="number" id="taskScore" step="any" min="0" max="20" placeholder="Ex: 15.5">
+            </div>
+            <div class="form-group">
+                <label><i class="fas fa-calendar"></i> Data (opcional)</label>
+                <input type="date" id="taskDate">
+            </div>
+            <button class="btn-primary" id="addTaskBtn">
+                <i class="fas fa-save"></i> Adicionar tarefa avaliada
+            </button>
+        </div>
+
+        <!-- Painel de estatísticas e média geral -->
+        <div class="card">
+            <div class="card-title">
+                <i class="fas fa-chart-line" style="color:#667eea"></i>
+                Desempenho geral
+            </div>
+            <div class="stats-overview">
+                <div style="font-size: 0.9rem; opacity: 0.9;">
+                    <i class="fas fa-calculator"></i> MÉDIA DE TODAS AS TAREFAS
+                </div>
+                <div class="media-grande" id="mediaGeral">—</div>
+                <div id="classificacaoGeral"></div>
+                <div style="font-size: 0.8rem; margin-top: 10px;" id="totalTarefas">
+                    <i class="fas fa-clipboard-list"></i> 0 tarefas realizadas
+                </div>
+            </div>
+            <div style="margin-top: 1rem; text-align: center; padding: 0.5rem; background: #edf2f7; border-radius: 0.75rem;">
+                <div style="font-size: 0.75rem; color: #4a5568;">
+                    <i class="fas fa-chart-simple"></i> Classificação: 
+                    <strong>Mau</strong> (&lt;10) | 
+                    <strong>Suficiente</strong> (10-13.9) | 
+                    <strong>Bom</strong> (14-20)
+                </div>
+            </div>
+        </div>
+
+        <!-- Gráfico de desempenho por categoria -->
+        <div class="card full-width">
+            <div class="card-title">
+                <i class="fas fa-chart-bar" style="color:#667eea"></i>
+                Distribuição das notas por categoria
+            </div>
+            <div class="chart-container">
+                <canvas id="performanceChart"></canvas>
+            </div>
+        </div>
+
+        <!-- Lista de todas as tarefas -->
+        <div class="card full-width">
+            <div class="card-title">
+                <i class="fas fa-history"></i>
+                Histórico de tarefas avaliadas
+                <span style="margin-left: auto; font-size: 0.8rem;">
+                    <button id="clearAllTasks" class="btn-danger" style="padding: 0.3rem 0.8rem;">
+                        <i class="fas fa-trash"></i> Limpar tudo
+                    </button>
+                </span>
+            </div>
+            <div class="filter-bar">
+                <button class="filter-btn active" data-filter="all">Todas</button>
+                <button class="filter-btn" data-filter="bom">Bom (14-20)</button>
+                <button class="filter-btn" data-filter="suficiente">Suficiente (10-13.9)</button>
+                <button class="filter-btn" data-filter="mau">Mau (<10)</button>
+            </div>
+            <div id="tasksList" class="tasks-list">
+                <div class="empty-state">
+                    <i class="fas fa-folder-open" style="font-size: 3rem; opacity: 0.5;"></i>
+                    <p>Nenhuma tarefa registrada. Adicione sua primeira avaliação!</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+
+    // Estrutura da tarefa
+    class Tarefa {
+        constructor(id, nome, descricao, nota, data) {
+            this.id = id;
+            this.nome = nome;
+            this.descricao = descricao;
+            this.nota = parseFloat(nota);
+            this.data = data || new Date().toISOString().split('T')[0];
+            this.dataCriacao = new Date().toISOString();
+        }
+
+        getCategoria() {
+            if (this.nota < 10) return 'mau';
+            if (this.nota >= 10 && this.nota <= 13.9) return 'suficiente';
+            return 'bom';
+        }
+
+        getCategoriaTexto() {
+            const cat = this.getCategoria();
+            if (cat === 'mau') return 'Mau';
+            if (cat === 'suficiente') return 'Suficiente';
+            return 'Bom';
+        }
+    }
+
+    // Array de tarefas
+    let tarefas = [];
+    let proximoId = 1;
+    let filtroAtual = 'all';
+    let chartInstance = null;
+
+    // Elementos DOM
+    const taskNameInput = document.getElementById('taskName');
+    const taskDescInput = document.getElementById('taskDesc');
+    const taskScoreInput = document.getElementById('taskScore');
+    const taskDateInput = document.getElementById('taskDate');
+    const addTaskBtn = document.getElementById('addTaskBtn');
+    const tasksListDiv = document.getElementById('tasksList');
+    const mediaGeralSpan = document.getElementById('mediaGeral');
+    const classificacaoGeralDiv = document.getElementById('classificacaoGeral');
+    const totalTarefasSpan = document.getElementById('totalTarefas');
+    const clearAllBtn = document.getElementById('clearAllTasks');
+
+    // Carregar dados do localStorage
+    function carregarDados() {
+        const saved = localStorage.getItem('taskgrade_tarefas');
+        if (saved) {
+            try {
+                const parsed = JSON.parse(saved);
+                tarefas = parsed.map(t => new Tarefa(
+                    t.id, t.nome, t.descricao, t.nota, t.data
+                ));
+                if (tarefas.length > 0) {
+                    proximoId = Math.max(...tarefas.map(t => t.id)) + 1;
+                }
+            } catch(e) { console.error(e); }
+        }
+        atualizarTudo();
+    }
+
+    function salvarDados() {
+        localStorage.setItem('taskgrade_tarefas', JSON.stringify(tarefas));
+    }
+
+    // Calcular média geral
+    function calcularMediaGeral() {
+        if (tarefas.length === 0) return null;
+        const soma = tarefas.reduce((acc, t) => acc + t.nota, 0);
+        return soma / tarefas.length;
+    }
+
+    function getClassificacaoMedia(media) {
+        if (media === null) return null;
+        if (media < 10) return { texto: 'Mau - Desempenho abaixo do esperado', classe: 'mau' };
+        if (media >= 10 && media <= 13.9) return { texto: 'Suficiente - Atende aos requisitos', classe: 'suficiente' };
+        return { texto: 'Bom - Excelente desempenho!', classe: 'bom' };
+    }
+
+    // Atualizar estatísticas
+    function atualizarEstatisticas() {
+        const media = calcularMediaGeral();
+        if (media === null) {
+            mediaGeralSpan.innerText = '—';
+            classificacaoGeralDiv.innerHTML = '';
+            totalTarefasSpan.innerHTML = '<i class="fas fa-clipboard-list"></i> 0 tarefas realizadas';
+            return;
+        }
+        mediaGeralSpan.innerText = media.toFixed(2);
+        totalTarefasSpan.innerHTML = `<i class="fas fa-clipboard-list"></i> ${tarefas.length} ${tarefas.length === 1 ? 'tarefa realizada' : 'tarefas realizadas'}`;
+        
+        const classif = getClassificacaoMedia(media);
+        let bgColor = '';
+        let icon = '';
+        if (classif.classe === 'mau') {
+            bgColor = '#fc8181';
+            icon = '<i class="fas fa-exclamation-triangle"></i> ';
+        } else if (classif.classe === 'suficiente') {
+            bgColor = '#fbbf24';
+            icon = '<i class="fas fa-chart-line"></i> ';
+        } else {
+            bgColor = '#48bb78';
+            icon = '<i class="fas fa-trophy"></i> ';
+        }
+        classificacaoGeralDiv.innerHTML = `<span class="classificacao-badge" style="background: ${bgColor};">${icon}${classif.texto}</span>`;
+    }
+
+    // Renderizar lista de tarefas com filtro
+    function renderizarLista() {
+        let tarefasFiltradas = tarefas;
+        if (filtroAtual !== 'all') {
+            tarefasFiltradas = tarefas.filter(t => t.getCategoria() === filtroAtual);
+        }
+        
+        if (tarefasFiltradas.length === 0) {
+            tasksListDiv.innerHTML = `<div class="empty-state">
+                <i class="fas fa-inbox" style="font-size: 2rem;"></i>
+                <p>${tarefas.length === 0 ? 'Nenhuma tarefa cadastrada' : 'Nenhuma tarefa nesta categoria'}</p>
+            </div>`;
+            return;
+        }
+
+        // Ordenar por data de criação (mais recente primeiro)
+        const sorted = [...tarefasFiltradas].sort((a, b) => new Date(b.dataCriacao) - new Date(a.dataCriacao));
+        
+        let html = '';
+        sorted.forEach(tarefa => {
+            let categoriaClass = '';
+            if (tarefa.getCategoria() === 'mau') categoriaClass = 'category-mau';
+            else if (tarefa.getCategoria() === 'suficiente') categoriaClass = 'category-suficiente';
+            else categoriaClass = 'category-bom';
+            
+            html += `
+                <div class="task-item" data-id="${tarefa.id}">
+                    <div class="task-header">
+                        <div class="task-name">
+                            <i class="fas fa-check-circle" style="color:#667eea; font-size:0.9rem;"></i>
+                            ${escapeHtml(tarefa.nome)}
+                        </div>
+                        <div class="task-score">${tarefa.nota.toFixed(2)}</div>
+                    </div>
+                    ${tarefa.descricao ? `<div class="task-desc"><i class="fas fa-align-left"></i> ${escapeHtml(tarefa.descricao)}</div>` : ''}
+                    <div class="task-meta">
+                        <div>
+                            <i class="fas fa-calendar-alt"></i> ${tarefa.data}
+                        </div>
+                        <div>
+                            <span class="task-category ${categoriaClass}">${tarefa.getCategoriaTexto()}</span>
+                        </div>
+                        <button class="delete-task" onclick="removerTarefa(${tarefa.id})" title="Remover tarefa">
+                            <i class="fas fa-trash-alt"></i>
+                        </button>
+                    </div>
+                </div>
+            `;
+        });
+        tasksListDiv.innerHTML = html;
+    }
+
+    // Função auxiliar para escape HTML
+    function escapeHtml(str) {
+        if (!str) return '';
+        return str.replace(/[&<>]/g, function(m) {
+            if (m === '&') return '&amp;';
+            if (m === '<') return '&lt;';
+            if (m === '>') return '&gt;';
+            return m;
+        });
+    }
+
+    // Remover tarefa (função global para onclick)
+    window.removerTarefa = function(id) {
+        const index = tarefas.findIndex(t => t.id === id);
+        if (index !== -1) {
+            tarefas.splice(index, 1);
+            salvarDados();
+            atualizarTudo();
+        }
+    };
+
+    // Atualizar gráfico
+    function atualizarGrafico() {
+        const counts = { mau: 0, suficiente: 0, bom: 0 };
+        tarefas.forEach(t => {
+            const cat = t.getCategoria();
+            counts[cat]++;
+        });
+        
+        const ctx = document.getElementById('performanceChart').getContext('2d');
+        if (chartInstance) {
+            chartInstance.destroy();
+        }
+        
+        chartInstance = new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+                labels: ['Mau (<10)', 'Suficiente (10-13.9)', 'Bom (14-20)'],
+                datasets: [{
+                    data: [counts.mau, counts.suficiente, counts.bom],
+                    backgroundColor: ['#fc8181', '#fbbf24', '#48bb78'],
+                    borderWidth: 0,
+                    hoverOffset: 8
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: true,
+                plugins: {
+                    legend: {
+                        position: 'bottom',
+                        labels: { font: { size: 12 }, padding: 15 }
+                    },
+                    tooltip: {
+                        callbacks: {
+                            label: function(context) {
+                                const total = tarefas.length;
+                                const value = context.raw;
+                                const percent = total > 0 ? ((value / total) * 100).toFixed(1) : 0;
+                                return `${context.label}: ${value} (${percent}%)`;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+        
+        if (tarefas.length === 0 && chartInstance) {
+            // Se não há dados, mostrar mensagem no gráfico (custom plugin é complexo, apenas manter)
+            document.getElementById('performanceChart').style.opacity = '0.6';
+        } else {
+            document.getElementById('performanceChart').style.opacity = '1';
+        }
+    }
+
+    // Atualizar tudo
+    function atualizarTudo() {
+        atualizarEstatisticas();
+        renderizarLista();
+        atualizarGrafico();
+    }
+
+    // Adicionar nova tarefa
+    function adicionarTarefa() {
+        const nome = taskNameInput.value.trim();
+        if (!nome) {
+            alert('Por favor, informe o nome da tarefa/trabalho');
+            taskNameInput.focus();
+            return;
+        }
+        
+        const notaRaw = taskScoreInput.value.trim();
+        if (!notaRaw) {
+            alert('Informe a nota da tarefa (0 a 20)');
+            taskScoreInput.focus();
+            return;
+        }
+        
+        let nota = parseFloat(notaRaw);
+        if (isNaN(nota) || nota < 0 || nota > 20) {
+            alert('A nota deve ser um número entre 0 e 20');
+            return;
+        }
+        nota = Math.round(nota * 100) / 100;
+        
+        const descricao = taskDescInput.value.trim();
+        let data = taskDateInput.value;
+        if (!data) {
+            const hoje = new Date();
+            data = hoje.toISOString().split('T')[0];
+        }
+        
+        const novaTarefa = new Tarefa(proximoId++, nome, descricao, nota, data);
+        tarefas.push(novaTarefa);
+        
+        // Limpar campos
+        taskNameInput.value = '';
+        taskDescInput.value = '';
+        taskScoreInput.value = '';
+        taskDateInput.value = '';
+        
+        salvarDados();
+        atualizarTudo();
+        
+        // Pequeno feedback
+        taskNameInput.focus();
+        
+        // Mostrar toast simples
+        const msg = document.createElement('div');
+        msg.style.position = 'fixed';
+        msg.style.bottom = '20px';
+        msg.style.right = '20px';
+        msg.style.background = '#48bb78';
+        msg.style.color = 'white';
+        msg.style.padding = '12px 20px';
+        msg.style.borderRadius = '10px';
+        msg.style.zIndex = '1000';
+        msg.innerHTML = '<i class="fas fa-check"></i> Tarefa adicionada com sucesso!';
+        document.body.appendChild(msg);
+        setTimeout(() => msg.remove(), 2000);
+    }
+    
+    // Limpar todas as tarefas
+    function limparTodas() {
+        if (tarefas.length === 0) return;
+        if (confirm('⚠️ ATENÇÃO: Isso removerá TODAS as tarefas e notas registradas. Deseja continuar?')) {
+            tarefas = [];
+            salvarDados();
+            atualizarTudo();
+        }
+    }
+    
+    // Configurar filtros
+    function configurarFiltros() {
+        const btns = document.querySelectorAll('.filter-btn');
+        btns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                btns.forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                filtroAtual = btn.getAttribute('data-filter');
+                renderizarLista();
+            });
+        });
+    }
+    
+    // Event listeners
+    addTaskBtn.addEventListener('click', adicionarTarefa);
+    clearAllBtn.addEventListener('click', limparTodas);
+    
+    // Permitir Enter no campo nota
+    taskScoreInput.addEventListener('keypress', (e) => {
+        if (e.key === 'Enter') adicionarTarefa();
+    });
+    taskNameInput.addEventListener('keypress', (e) => {
+        if (e.key === 'Enter' && taskScoreInput.value) adicionarTarefa();
+    });
+    
+    // Inicialização
+    carregarDados();
+    configurarFiltros();
+    
+    // Preencher data atual por padrão se vazio
+    if (!taskDateInput.value) {
+        const hoje = new Date().toISOString().split('T')[0];
+        taskDateInput.value = hoje;
+    }
+</script>
+</body>
+</html>
